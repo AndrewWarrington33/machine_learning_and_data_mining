@@ -22,5 +22,49 @@ cache/
 # Large data files
 *.mp4
 
-# Professor slide sources (index.Rmd files are slide decks, not assignments)
-*/index.Rmd
+# Professor slide sources and infrastructure
+**/index.Rmd
+**/index.md
+**/assets/
+**/figure/
+**/.cache/
+
+# Slide/professor images
+*.png
+*.jpg
+*.svg
+uva_centered_logo.png
+
+# R project files
+*.Rproj
+*.bib
+*.bib.bak
+*.bib.sav
+
+# R project user state
+.Rproj.user/
+.Rapp.history
+
+# Temp/lock files
+~$*
+
+# Large raw datasets
+drugsCom_raw/
+
+# PDFs (professor readings, not student work)
+*.pdf
+
+# PowerPoint slides
+*.pptx
+
+# Images inside slide folders
+*.gif
+__MACOSX/
+
+# Professor slide folders and large third-party data
+**/TextMining/
+**/EGA/
+**/dynEGA/
+**/Twitter_Example/
+**/DepecheMood_V1.0/
+Week 9 - Linear Regression/
