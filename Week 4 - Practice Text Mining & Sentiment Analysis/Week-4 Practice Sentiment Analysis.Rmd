@@ -1,0 +1,222 @@
+---
+title: "Week 4-Practice Sentiment Analysis: Assignment 2"
+author: "Andrew Warrington"
+date: "2023-02-21"
+output: html_document
+---
+Loading coronavirus tweet data and appropriate packages:
+
+```{r}
+library(cld3)
+library(tm)
+library(dplyr)
+library(stringr)
+library(SentimentAnalysis)
+library(emoxicon)
+library(ggpubr)
+```
+
+```{r}
+load("/Users/andrewwarrington/Library/CloudStorage/OneDrive-UniversityofVirginia/Spring-2023/PSYC 5710/Week 4 - Practice Text Mining & Sentiment Analysis/data.corona.RData")
+colnames(data.corona)
+```
+
+Using detect language function from cld3 to detect tweets in English: 
+
+```{r}
+data.corona$Language <- detect_language(data.corona)
+count(data.corona$Language == "en")
+```
+
+Tweets in English & Removing Retweets: 
+
+```{r}
+data.en.noretweet <- subset(data.corona, isRetweet == "FALSE" & Language == "en")
+```
+
+Creating a corpus & Pre-processing: 
+
+```{r}
+corpus <-Corpus(DataframeSource(data.en.noretweet))
+removeURL <- function(x) gsub("http[^[:space:]]*", "", x)
+removeNumPunct <- function(x) gsub("[^[:alpha:][:space:]]*", "", x) 
+usableText <- function(x) stringr::str_replace_all(x,"[^[:graph:]]", " ")
+corpus <-tm_map(corpus, usableText)
+corpus <-tm_map(corpus, removeURL)
+corpus <-tm_map(corpus, tolower)
+corpus <-tm_map(corpus, removePunctuation)
+corpus <-tm_map(corpus, removeNumbers)
+corpus <-tm_map(corpus, removeNumPunct)
+corpus <-tm_map(corpus, removeWords, stopwords("english"))
+```
+
+Convert encoding of the text column:
+
+```{r}
+data.en.noretweet$text <- iconv(data.en.noretweet$text, 'UTF-8', 'ASCII')
+```
+
+Save pre-processed text into new column called text.tm:
+
+```{r}
+for(i in 1:length(corpus)){
+  data.en.noretweet$text.tm[i] <- strwrap(corpus[[i]], 10000)
+}
+data.en.noretweet$text.tm[1]
+```
+Convert to document term matrix
+
+```{r}
+dtm <- DocumentTermMatrix(corpus)
+dtm
+```
+Remove sparse terms exceeding threshold of 0.9975
+
+```{r}
+data.en.noretweet.dtm2 <- removeSparseTerms(dtm, sparse = 0.9975)
+data.en.noretweet.dtm2
+```
+Finding most frequent terms:
+
+```{r}
+total.sums <- colSums(as.matrix(data.en.noretweet.dtm2))
+sorted.sums <- sort(total.sums, decreasing = T)
+sorted.sums
+```
+
+Sentiment analysis package to calculate sentiment scores for tweets: 
+
+```{r}
+sentiment.corona <- analyzeSentiment(data.en.noretweet$text.tm)
+sentiments <- data.frame(SentimentLM = sentiment.corona$SentimentLM, SentimentQDAP = sentiment.corona$SentimentQDAP, Region = data.en.noretweet$Region, WordCount = sentiment.corona$WordCount, NegativityGI = sentiment.corona$NegativityGI)
+
+ 
+
+# No pairwise comparison is significant (all p-values > 0.05)
+library(ggpubr)
+my.comparisons0 <- compare_means(SentimentLM ~ Region,  data = sentiments)
+
+```
+
+SentimentLM comparison by region:
+
+```{r}
+compare_means(SentimentLM~Region, sentiments, method = "wilcox.test", paired = FALSE, group.by = NULL, ref.group = NULL, symnum.args = list(), p.adjust.method = "holm")
+
+```
+
+Plot SentimentLM score variable per region with two plots:
+
+```{r}
+comparisons.list <- list(c("Charlottesville", "Hong Kong"),
+                         c("Charlottesville", "Wuhan"),
+                         c("Hong Kong", "Wuhan"))
+ggboxplot(sentiments, "Region", "NegativityGI",
+          color = "Region", add = c("violin", "jitter"), add.params = list(alpha = 0.2, jitter = 0.1))+
+  stat_compare_means(comparisons = comparisons.list, label.y = c(0.8,1.2,1.5), label = "p.signif")
+
+ggline(sentiments, "Region", "NegativityGI",
+       color = "Region", add = "mean_se")+
+  stat_compare_means(comparisons = comparisons.list, label = "p.signif", label.y = c(0.2, 0.3, 0.4))
+```
+
+Reading in Liu and Hu Lexicon to compute sentiment score & adding to sentiments:
+
+```{r}
+# Reading Liu's lexicon
+liu.pos.words <- scan("/Users/andrewwarrington/Library/CloudStorage/OneDrive-UniversityofVirginia/Spring-2023/PSYC 5710/Week 4 - Practice Text Mining & Sentiment Analysis/Positive_Negative_Words_Liu_Hu/positive-words.txt", what = "character", 
+                      comment.char = ";", encoding = "UTF-8")
+liu.neg.words <- scan("/Users/andrewwarrington/Library/CloudStorage/OneDrive-UniversityofVirginia/Spring-2023/PSYC 5710/Week 4 - Practice Text Mining & Sentiment Analysis/Positive_Negative_Words_Liu_Hu/negative-words.txt", what = "character", 
+                      comment.char = ";", encoding = "UTF-8")
+
+# Generating the scores for the words:
+liu.pos.scores <- rep(1, length(liu.pos.words))
+liu.neg.scores <- rep(-1, length(liu.neg.words))
+
+liu.lexicon <- c(liu.pos.words, liu.neg.words)
+liu.scores <- c(liu.pos.scores, liu.neg.scores)
+
+# Step 4: Developing a Scoring function: 
+# Adapted from: https://datamatters.blog/2011/07/04/twitter-text-mining-r-slides/
+scoring.texts <- function(text, pos, neg) {
+  require(plyr)
+  require(stringr)
+  scores <- ldply(text, function(text, pos, neg) {
+    words0 <- str_split(text, '\\s+')
+    words <- unlist(words0)
+    positive <- sum(!is.na(match(words, pos)))
+    negative <- sum(!is.na(match(words, neg)))
+    score <- positive - negative
+    all <- data.frame(score, positive, negative)
+    return(all)
+  }, pos, neg)
+  
+  scores.df = data.frame(scores, text=text)
+  return(scores.df)
+}
+
+corona.scores <- scoring.texts(text = data.en.noretweet$text.tm, pos = liu.pos.words, neg = liu.neg.words)
+
+
+sentiments$SentimentLiuHu <- corona.scores$score
+library(ggpubr)
+my.comparisons <- compare_means(SentimentLiuHu ~ Region,  data = sentiments)
+
+```
+Generating same two plots as above: 
+
+```{r}
+ggboxplot(sentiments, "Region", "SentimentLiuHu",
+          color = "Region", add = c("violin", "jitter"), add.params = list(alpha = 0.2, jitter = 0.1))+
+  stat_compare_means(comparisons = comparisons.list, label.y = c(2, 3, 4), label = "p.signif")
+
+ggline(sentiments, "Region", "SentimentLiuHu",
+          color = "Region", add = "mean_se")+
+  stat_compare_means(comparisons = comparisons.list, label = "p.signif", label.y = c(0, 0.4, 0.8))
+```
+
+Using Emoxicon package to compute emotional scores in 8 categories: 
+
+```{r}
+corona.emotions <- emoxicon(text = data.en.noretweet[which(sentiment.corona$WordCount>5),"text.tm"])
+corona.emotions[,3:10] <- as.data.frame(apply(corona.emotions[,3:10], 2, function(x) ifelse(is.na(x)==TRUE,0,x)))
+
+corona.emotions$Region <- data.en.noretweet[which(sentiment.corona$WordCount>5),"Region"]
+emoxicon.corona <- data.frame(Region = data.en.noretweet[which(sentiment.corona$WordCount>5),"Region"], corona.emotions[,3:10])
+library(ggpubr)
+my.comparisons1 <- compare_means(SAD ~ Region,  data = emoxicon.corona)
+```
+
+SAD score varaiable per region:
+```{r}
+ggboxplot(emoxicon.corona, "Region", "SAD", group = "Region",
+          color = "Region", add = c("violin", "jitter"), add.params = list(alpha = 0.2, jitter = 0.1)) + 
+  stat_compare_means(aes(group = "Region"), comparisons = comparisons.list, label.y = c(8, 9, 10))   
+
+ggline(emoxicon.corona, x = "Region", y = "SAD", add = "mean_se")+
+  stat_compare_means(comparisons = comparisons.list, label.y = c(3, 4, 5))
+```
+Compare ANGRY across regions:
+
+```{r}
+corona.emotions <- emoxicon(text = data.en.noretweet[which(sentiment.corona$WordCount>5),"text.tm"])
+corona.emotions[,3:10] <- as.data.frame(apply(corona.emotions[,3:10], 2, function(x) ifelse(is.na(x)==TRUE,0,x)))
+
+corona.emotions$Region <- data.en.noretweet[which(sentiment.corona$WordCount>5),"Region"]
+emoxicon.corona <- data.frame(Region = data.en.noretweet[which(sentiment.corona$WordCount>5),"Region"], corona.emotions[,3:10])
+my.comparisons2 <- compare_means(ANGRY ~ Region,  data = emoxicon.corona)
+
+my.comparisons2
+```
+
+Generate ANGRY plots: 
+
+```{r}
+ggboxplot(emoxicon.corona, "Region", "ANGRY", group = "Region",
+          color = "Region", add = c("violin", "jitter"), add.params = list(alpha = 0.2, jitter = 0.1)) + 
+  stat_compare_means(aes(group = "Region"), comparisons = comparisons.list, label.y = c(8, 9, 10))   
+
+ggline(emoxicon.corona, x = "Region", y = "ANGRY", add = "mean_se")+
+  stat_compare_means(comparisons = comparisons.list, label.y = c(3, 4, 5))
+```
+

@@ -1,0 +1,26 @@
+# Slide exports and assets
+*.html
+*_files/
+libraries/
+
+# R binary/cache files
+*.RData
+*.Rdata
+*.rdata
+*.rdb
+*.rdx
+cache/
+
+# Archives
+*.zip
+
+# macOS
+.DS_Store
+.Rhistory
+.RData
+
+# Large data files
+*.mp4
+
+# Professor slide sources (index.Rmd files are slide decks, not assignments)
+*/index.Rmd
